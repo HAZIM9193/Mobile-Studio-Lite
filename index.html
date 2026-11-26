@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1b1e25">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>Mobile Studio</title>
+<style>
+:root{--bg:#1b1e25;--panel:#252932;--line:#363b47;--ink:#e8eaf0;--mute:#9aa1b2;--acc:#ffb020}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;white-space:nowrap}
+button.on,button.go{background:var(--acc);color:#1b1e25;border-color:var(--acc);font-weight:700}
+button.danger{color:#ff7a6b}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#top{display:flex;gap:6px;padding:8px;overflow-x:auto;border-bottom:1px solid var(--line);flex:none}
+#view{flex:1;position:relative;min-height:0}
+#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#sheet{flex:none;height:38%;display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--panel)}
+#tabs{display:flex;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;border:0;border-radius:0;background:none;color:var(--mute);padding:10px}
+#tabs button.on{color:var(--acc);background:none;border-bottom:2px solid var(--acc)}
+.pane{flex:1;overflow-y:auto;padding:10px;display:none}
+.pane.on{display:block}
+.it{display:block;width:100%;text-align:left;margin-bottom:6px}
+.it.on{border-color:var(--acc);color:var(--acc);background:var(--bg)}
+.hint{color:var(--mute);margin:0}
+.row{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.row label{width:74px;color:var(--mute);flex:none}
+.row input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px}
+.row input[type=color]{padding:2px;height:36px;flex:none;width:56px}
+#hud{display:none}
+body.play #top,body.play #sheet{display:none}
+body.play #hud{display:block}
+#exit{position:absolute;top:10px;right:10px;z-index:3}
+#stick{position:absolute;left:24px;bottom:24px;width:120px;height:120px;border-radius:50%;background:#ffffff26;border:2px solid #ffffff59;touch-action:none;z-index:3}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#ffffffb3;pointer-events:none}
+#jump{position:absolute;right:28px;bottom:36px;width:84px;height:84px;border-radius:50%;background:#ffb020d9;color:#1b1e25;font-weight:700;border:0;touch-action:none;z-index:3}
+</style>
+</head>
+<body>
+<div id="top">
+  <button data-add="box">+ Kotak</button>
+  <button data-add="sphere">+ Sfera</button>
+  <button data-add="cylinder">+ Silinder</button>
+  <button id="tool">Alat: Orbit</button>
+  <button id="focus">Fokus</button>
+  <button id="new">Baru</button>
+  <button id="play" class="go">▶ Main</button>
+</div>
+<div id="view">
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <button id="exit">Keluar</button>
+    <div id="stick"><div id="knob"></div></div>
+    <button id="jump">Lompat</button>
+  </div>
+</div>
+<div id="sheet">
+  <div id="tabs"><button data-tab="list" class="on">Objek</button><button data-tab="props">Sifat</button></div>
+  <div id="list" class="pane on"></div>
+  <div id="props" class="pane"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NAMES = { box: "Kotak", sphere: "Sfera", cylinder: "Silinder" };
+const COLORS = ["#e4572e", "#29b6f6", "#ffb020", "#7cb342", "#ab47bc"];
+
+/* ---------- Scene ---------- */
+const cv = $("c");
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fb8e8);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.95));
+const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(5, 10, 4); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ color: 0x5a8f4e }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const grid = new THREE.GridHelper(200, 200, 0x000000, 0x000000);
+grid.material.transparent = true; grid.material.opacity = 0.12; grid.position.y = 0.01; scene.add(grid);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+const orbit = { th: 0.6, ph: 0.6, r: 14, t: new THREE.Vector3(0, 1, 0) };
+const sel = new THREE.BoxHelper(new THREE.Object3D(), 0xffb020); sel.visible = false; scene.add(sel);
+
+new ResizeObserver(() => {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}).observe(cv);
+
+/* ---------- Parts ---------- */
+let parts = [], meshes = {}, cur = null, uid = 1, tool = "orbit", playing = false;
+const geos = { box: new THREE.BoxGeometry(1, 1, 1), sphere: new THREE.SphereGeometry(0.5, 24, 16), cylinder: new THREE.CylinderGeometry(0.5, 0.5, 1, 24) };
+const get = () => parts.find(p => p.id === cur);
+
+function sync(p) {
+  const m = meshes[p.id];
+  m.position.set(...p.p); m.rotation.set(...p.r.map(d => d * Math.PI / 180)); m.scale.set(...p.s); m.material.color.set(p.color);
+}
+function mk(p) {
+  const m = new THREE.Mesh(geos[p.type], new THREE.MeshLambertMaterial({ color: p.color }));
+  m.userData.id = p.id; meshes[p.id] = m; scene.add(m); sync(p);
+}
+function defaults() {
+  const d = (type, name, p, s, color) => ({ id: uid++, type, name, p, r: [0, 0, 0], s, color });
+  return [d("box", "Tangga 1", [0, 0.25, -5], [3, 0.5, 3], "#29b6f6"), d("box", "Tangga 2", [0, 0.5, -8], [3, 1, 3], "#ffb020"),
+    d("box", "Tangga 3", [0, 0.75, -11], [3, 1.5, 3], "#e4572e"), d("sphere", "Bola", [5, 1, -3], [2, 2, 2], "#ab47bc")];
+}
+function load() {
+  try { const s = JSON.parse(localStorage.getItem("mstudio") || "null"); if (s && s.parts) { parts = s.parts; uid = Math.max(0, ...parts.map(p => p.id)) + 1; } } catch (e) {}
+  if (!parts.length && !localStorage.getItem("mstudio")) parts = defaults();
+  parts.forEach(mk);
+}
+let timer;
+function save() { clearTimeout(timer); timer = setTimeout(() => { try { localStorage.setItem("mstudio", JSON.stringify({ parts })); } catch (e) {} }, 400); }
+
+function add(type) {
+  const n = parts.filter(p => p.type === type).length + 1;
+  const p = { id: uid++, type, name: NAMES[type] + " " + n, p: [Math.round(orbit.t.x), 0.5, Math.round(orbit.t.z)], r: [0, 0, 0], s: [1, 1, 1], color: COLORS[uid % 5] };
+  parts.push(p); mk(p); select(p.id); save();
+}
+function select(id) { cur = id; list(); fill(); if (id) tab("props"); }
+
+/* ---------- Panels ---------- */
+function tab(n) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === n));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === n));
+}
+function list() {
+  $("list").innerHTML = parts.map(p => `<button class="it ${p.id === cur ? "on" : ""}" data-id="${p.id}">${esc(p.name)}</button>`).join("") || '<p class="hint">Belum ada objek. Tekan + Kotak untuk mula.</p>';
+}
+const FIELDS = [["Kedudukan", "p", 0.5], ["Putaran", "r", 15], ["Saiz", "s", 0.5]];
+function buildProps() {
+  $("props").innerHTML = '<p class="hint" id="none">Pilih objek dahulu.</p><div id="form" hidden>' +
+    FIELDS.map(([l, k, st]) => `<div class="row"><label>${l}</label>${[0, 1, 2].map(i => `<input type="number" inputmode="decimal" step="${st}" data-k="${k}" data-i="${i}">`).join("")}</div>`).join("") +
+    '<div class="row"><label>Nama</label><input id="nm"></div><div class="row"><label>Warna</label><input type="color" id="col"><button id="dup">Duplikat</button><button id="del" class="danger">Padam</button></div></div>';
+}
+function fill() {
+  const p = get();
+  $("none").hidden = !!p; $("form").hidden = !p;
+  if (!p) return;
+  document.querySelectorAll("#props input[data-k]").forEach(i => { i.value = +p[i.dataset.k][i.dataset.i].toFixed(2); });
+  $("nm").value = p.name; $("col").value = p.color;
+}
+buildProps();
+$("props").addEventListener("input", e => {
+  const t = e.target, p = get(); if (!p) return;
+  if (t.dataset.k) { let v = parseFloat(t.value); if (isNaN(v)) return; if (t.dataset.k === "s") v = Math.max(0.1, v); p[t.dataset.k][t.dataset.i] = v; }
+  else if (t.id === "nm") { p.name = t.value; list(); }
+  else if (t.id === "col") p.color = t.value;
+  sync(p); save();
+});
+$("props").addEventListener("click", e => {
+  const p = get(); if (!p) return;
+  if (e.target.id === "del") { scene.remove(meshes[p.id]); delete meshes[p.id]; parts = parts.filter(x => x !== p); select(null); tab("list"); save(); }
+  if (e.target.id === "dup") { const c = JSON.parse(JSON.stringify(p)); c.id = uid++; c.name += " salin"; c.p[0] += 1; parts.push(c); mk(c); select(c.id); save(); }
+});
+$("list").addEventListener("click", e => { const b = e.target.closest("[data-id]"); if (b) select(+b.dataset.id); });
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => tab(b.dataset.tab));
+document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add));
+$("tool").onclick = () => { tool = tool === "orbit" ? "move" : "orbit"; $("tool").textContent = "Alat: " + (tool === "orbit" ? "Orbit" : "Gerak"); $("tool").classList.toggle("on", tool === "move"); };
+$("focus").onclick = () => { const p = get(); if (p) orbit.t.set(p.p[0], p.p[1], p.p[2]); };
+$("new").onclick = () => { if (!confirm("Padam projek ini dan mula baru?")) return; Object.values(meshes).forEach(m => scene.remove(m)); meshes = {}; parts = []; localStorage.setItem("mstudio", JSON.stringify({ parts })); select(null); tab("list"); };
+
+/* ---------- Touch controls ---------- */
+const rc = new THREE.Raycaster(), v2 = new THREE.Vector2(), ptr = new Map();
+let downAt = 0, moved = 0, dragging = false;
+function ray(e) { const r = cv.getBoundingClientRect(); v2.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); rc.setFromCamera(v2, camera); }
+function pick(e) { ray(e); const h = rc.intersectObjects(Object.values(meshes))[0]; return h ? h.object.userData.id : null; }
+function dragTo(e) {
+  const p = get(); if (!p) return; ray(e);
+  const pt = new THREE.Vector3();
+  if (rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -p.p[1]), pt)) { p.p[0] = Math.round(pt.x * 2) / 2; p.p[2] = Math.round(pt.z * 2) / 2; sync(p); fill(); save(); }
+}
+function pan(dx, dy) {
+  const k = orbit.r * 0.0015, s = Math.sin(orbit.th), c = Math.cos(orbit.th);
+  orbit.t.x += -c * dx * k + -s * dy * k; orbit.t.z += s * dx * k + -c * dy * k;
+}
+cv.addEventListener("pointerdown", e => {
+  cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptr.size === 1) { moved = 0; downAt = Date.now(); dragging = !playing && tool === "move" && cur && pick(e) === cur; } else dragging = false;
+});
+cv.addEventListener("pointermove", e => {
+  const o = ptr.get(e.pointerId); if (!o) return;
+  const dx = e.clientX - o.x, dy = e.clientY - o.y;
+  if (ptr.size === 1) {
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (dragging) dragTo(e); else { orbit.th -= dx * 0.008; orbit.ph = clamp(orbit.ph + dy * 0.008, 0.1, 1.5); }
+  } else if (ptr.size === 2) {
+    const other = [...ptr.entries()].find(([id]) => id !== e.pointerId)[1];
+    const d0 = Math.hypot(o.x - other.x, o.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    if (d1 > 0) orbit.r = clamp(orbit.r * d0 / d1, 2, 80);
+    if (!playing) pan(dx / 2, dy / 2);
+  }
+  o.x = e.clientX; o.y = e.clientY;
+});
+function up(e) {
+  ptr.delete(e.pointerId);
+  if (!ptr.size && !playing && moved < 8 && Date.now() - downAt < 400) { const id = pick(e); if (id !== cur) select(id); }
+  if (!ptr.size) dragging = false;
+}
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+cv.addEventListener("wheel", e => { e.preventDefault(); orbit.r = clamp(orbit.r * (1 + e.deltaY * 0.001), 2, 80); }, { passive: false });
+
+/* ---------- Play mode ---------- */
+const pl = { x: 0, y: 8, z: 0, vy: 0, gr: false }, stick = { x: 0, y: 0 };
+const pm = new THREE.Group();
+const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.1, 0.5), new THREE.MeshLambertMaterial({ color: 0xff7043 })); body.position.y = 0.55;
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), new THREE.MeshLambertMaterial({ color: 0xffd9b3 })); head.position.y = 1.35;
+pm.add(body, head); pm.visible = false; scene.add(pm);
+let bx = [];
+function hit(x, y, z) {
+  for (const b of bx) if (x + 0.4 > b.min[0] && x - 0.4 < b.max[0] && z + 0.4 > b.min[2] && z - 0.4 < b.max[2] && y + 1.6 > b.min[1] && y < b.max[1]) return b;
+  return null;
+}
+function playMode(on) {
+  playing = on; document.body.classList.toggle("play", on); pm.visible = on;
+  if (on) { bx = parts.map(p => ({ min: p.p.map((v, i) => v - p.s[i] / 2), max: p.p.map((v, i) => v + p.s[i] / 2) })); Object.assign(pl, { x: 0, y: 8, z: 3, vy: 0 }); orbit.r = 8; orbit.ph = 0.4; }
+  else orbit.t.set(0, 1, 0);
+}
+$("play").onclick = () => playMode(true);
+$("exit").onclick = () => playMode(false);
+const st = $("stick"), kn = $("knob");
+function stickMove(e) {
+  const r = st.getBoundingClientRect(); let dx = e.clientX - (r.left + 60), dy = e.clientY - (r.top + 60);
+  const d = Math.hypot(dx, dy), m = 45; if (d > m) { dx *= m / d; dy *= m / d; }
+  kn.style.transform = `translate(${dx}px,${dy}px)`; stick.x = dx / m; stick.y = dy / m;
+}
+st.addEventListener("pointerdown", e => { st.setPointerCapture(e.pointerId); stickMove(e); });
+st.addEventListener("pointermove", e => { if (st.hasPointerCapture(e.pointerId)) stickMove(e); });
+const stickEnd = () => { kn.style.transform = ""; stick.x = stick.y = 0; };
+st.addEventListener("pointerup", stickEnd); st.addEventListener("pointercancel", stickEnd);
+$("jump").addEventListener("pointerdown", () => { if (pl.gr) pl.vy = 9; });
+
+function stepPlayer(dt) {
+  const s = Math.sin(orbit.th), c = Math.cos(orbit.th), f = -stick.y * 6 * dt, r = stick.x * 6 * dt;
+  const dx = c * r - s * f, dz = -s * r - c * f;
+  if (!hit(pl.x + dx, pl.y, pl.z)) pl.x += dx;
+  if (!hit(pl.x, pl.y, pl.z + dz)) pl.z += dz;
+  pl.vy -= 25 * dt; pl.y += pl.vy * dt; pl.gr = false;
+  const b = hit(pl.x, pl.y, pl.z);
+  if (b) { if (pl.vy <= 0) { pl.y = b.max[1]; pl.gr = true; } else pl.y = b.min[1] - 1.6; pl.vy = 0; }
+  if (pl.y <= 0) { pl.y = 0; pl.vy = 0; pl.gr = true; }
+  if (pl.y < -30) Object.assign(pl, { x: 0, y: 8, z: 3, vy: 0 });
+  if (dx || dz) pm.rotation.y = Math.atan2(dx, dz);
+  pm.position.set(pl.x, pl.y, pl.z); orbit.t.set(pl.x, pl.y + 1, pl.z);
+}
+
+/* ---------- Loop ---------- */
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing) stepPlayer(dt);
+  const c = Math.cos(orbit.ph);
+  camera.position.set(orbit.t.x + orbit.r * c * Math.sin(orbit.th), orbit.t.y + orbit.r * Math.sin(orbit.ph), orbit.t.z + orbit.r * c * Math.cos(orbit.th));
+  camera.lookAt(orbit.t);
+  const m = cur && meshes[cur];
+  sel.visible = !!m && !playing; if (sel.visible) sel.setFromObject(m);
+  renderer.render(scene, camera);
+});
+
+load(); list();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>

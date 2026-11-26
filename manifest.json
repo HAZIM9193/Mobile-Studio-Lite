@@ -1,0 +1,10 @@
+{
+  "name": "Mobile Studio",
+  "short_name": "Studio",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1b1e25",
+  "theme_color": "#1b1e25",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
